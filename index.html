@@ -1,0 +1,1996 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PaddleOCR 文档解析系统</title>
+    <script>
+        // 检测是否为移动设备
+        function isMobileDevice() {
+            return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+                || window.innerWidth <= 768;
+        }
+
+        // 自动重定向到移动版页面
+        if (isMobileDevice() && !window.location.href.includes('index-mobile.html')) {
+            window.location.href = 'index-mobile.html';
+        }
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f7fa;
+            color: #333;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 320px;
+            background: white;
+            border-right: 1px solid #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .sidebar-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .upload-area {
+            border: 2px dashed #667eea;
+            border-radius: 12px;
+            padding: 30px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #f8f9ff;
+        }
+
+        .upload-area:hover, .upload-area.drag-over {
+            border-color: #764ba2;
+            background: #f0f2ff;
+        }
+
+        .upload-icon {
+            font-size: 32px;
+            margin-bottom: 8px;
+        }
+
+        .upload-text {
+            color: #667eea;
+            font-weight: 500;
+        }
+
+        .upload-hint {
+            font-size: 0.8rem;
+            color: #999;
+            margin-top: 5px;
+        }
+
+        .task-section {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+        }
+
+        .task-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            font-size: 0.9rem;
+            color: #666;
+        }
+
+        .task-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .task-item {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+
+        .task-item:hover {
+            background: #f0f2ff;
+            border-color: #667eea;
+        }
+
+        .task-item.active {
+            background: #eef0ff;
+            border-color: #667eea;
+        }
+
+        .task-item.completed {
+            border-left: 3px solid #10b981;
+        }
+
+        .task-item.pending, .task-item.processing {
+            border-left: 3px solid #f59e0b;
+        }
+
+        .task-item.failed {
+            border-left: 3px solid #ef4444;
+        }
+
+        .task-name {
+            font-weight: 500;
+            margin-bottom: 5px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .task-status {
+            font-size: 0.8rem;
+            color: #666;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .task-actions {
+            display: flex;
+            gap: 5px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid #ddd;
+            background: white;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: #f0f0f0;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+        }
+
+        .btn-primary:hover {
+            opacity: 0.9;
+        }
+
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: white;
+            padding: 15px 25px;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-title {
+            font-size: 1.1rem;
+            font-weight: 500;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .preview-container {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+        }
+
+        .preview-pane {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            border-right: 1px solid #e0e0e0;
+        }
+
+        .preview-pane:last-child {
+            border-right: none;
+        }
+
+        .pane-header {
+            padding: 12px 20px;
+            background: #fafafa;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .pane-title {
+            font-weight: 500;
+            font-size: 0.95rem;
+        }
+
+        .tab-container {
+            display: flex;
+            gap: 5px;
+        }
+
+        .tab-btn {
+            padding: 5px 15px;
+            border-radius: 6px;
+            border: 1px solid #ddd;
+            background: white;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: transparent;
+        }
+
+        .pane-content {
+            flex: 1;
+            overflow: auto;
+            position: relative;
+        }
+
+        .pdf-preview, .markdown-preview {
+            height: 100%;
+            width: 100%;
+        }
+
+        .json-preview {
+            height: 100%;
+            width: 100%;
+            display: none;
+            overflow: auto;
+        }
+
+        .json-preview.visible {
+            display: block;
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #999;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+
+        .empty-state-text {
+            font-size: 1rem;
+            margin-bottom: 8px;
+        }
+
+        .empty-state-hint {
+            font-size: 0.85rem;
+            color: #bbb;
+        }
+
+        .pdf-page-container {
+            position: relative;
+            margin: 20px auto;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            background: white;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        .pdf-page-container canvas {
+            display: block;
+        }
+
+        .pdf-mask-layer {
+            position: absolute;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .pdf-bounding-box {
+            position: absolute;
+            border: 3px solid #ff6b6b;
+            background: rgba(255, 107, 107, 0.15);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+            border-radius: 3px;
+            z-index: 5;
+            box-sizing: border-box;
+        }
+
+        .pdf-bounding-box:hover,
+        .pdf-bounding-box.active {
+            border-color: #ff4444;
+            background: rgba(255, 68, 68, 0.3);
+            box-shadow: 0 0 15px rgba(255, 68, 68, 0.5);
+        }
+
+        .pdf-bounding-box .box-label {
+            position: absolute;
+            top: -28px;
+            left: -3px;
+            background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            display: none;
+            z-index: 10;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+            letter-spacing: 0.5px;
+        }
+
+        .pdf-bounding-box:hover .box-label,
+        .pdf-bounding-box.active .box-label {
+            display: block;
+        }
+
+        .pdf-bounding-box .copy-btn {
+            position: absolute;
+            bottom: -28px;
+            left: 0;
+            background: linear-gradient(135deg, #667eea, #5a7de8);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+            display: none;
+            border: none;
+            white-space: nowrap;
+            transition: padding 0.2s;
+        }
+
+        .pdf-bounding-box.clicked .copy-btn {
+            display: block;
+        }
+
+        .pdf-bounding-box .copy-btn:hover {
+            background: linear-gradient(135deg, #5a7de8, #4a6dd6);
+            padding: 4px 14px;
+        }
+
+        .pdf-bounding-box .copy-btn.copied {
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+        }
+
+        .zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .zoom-btn {
+            width: 28px;
+            height: 28px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zoom-level {
+            font-size: 0.85rem;
+            color: #666;
+            min-width: 45px;
+            text-align: center;
+        }
+
+        .markdown-preview {
+            padding: 20px;
+            line-height: 1.8;
+            color: #333;
+        }
+
+        .markdown-preview h1 {
+            font-size: 1.8rem;
+            margin: 20px 0;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #667eea;
+        }
+
+        .markdown-preview h2 {
+            font-size: 1.4rem;
+            margin: 20px 0 10px;
+            color: #667eea;
+        }
+
+        .markdown-preview p {
+            margin: 10px 0;
+        }
+
+        .markdown-preview pre {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+
+        .markdown-preview code {
+            font-family: 'Consolas', 'Monaco', monospace;
+        }
+
+        .markdown-preview pre code {
+            color: inherit;
+        }
+
+        .json-preview {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 20px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .md-block {
+            position: relative;
+            padding: 4px 6px;
+            margin: 2px 0;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 2px solid transparent;
+        }
+
+        .md-block:hover {
+            background-color: rgba(102, 126, 234, 0.1);
+            border-color: rgba(102, 126, 234, 0.3);
+        }
+
+        .md-block.active {
+            background-color: rgba(255, 107, 107, 0.2);
+            border: 2px solid #ff6b6b;
+        }
+
+        .md-block .md-label {
+            position: absolute;
+            top: -28px;
+            left: 0;
+            background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            z-index: 100;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+            pointer-events: none;
+            display: none;
+        }
+
+        .md-block:hover .md-label,
+        .md-block.active .md-label {
+            display: block;
+        }
+
+        .md-block .copy-btn {
+            position: absolute;
+            bottom: -28px;
+            left: 0;
+            background: linear-gradient(135deg, #667eea, #5a7de8);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+            display: none;
+            border: none;
+            white-space: nowrap;
+            transition: padding 0.2s;
+        }
+
+        .md-block.clicked .copy-btn {
+            display: block;
+        }
+
+        .md-block .copy-btn:hover {
+            background: linear-gradient(135deg, #5a7de8, #4a6dd6);
+            padding: 4px 14px;
+        }
+
+        .md-block .copy-btn.copied {
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+        }
+
+        .md-block .md-content {
+            display: block;
+        }
+
+        .math-block {
+            display: block;
+            text-align: center;
+            padding: 15px;
+            margin: 10px 0;
+            background: #f9f9f9;
+            border-radius: 8px;
+            font-family: 'Times New Roman', serif;
+            font-size: 1.1em;
+            color: #333;
+            overflow-x: auto;
+        }
+
+        .katex-inline {
+            display: inline;
+            padding: 0 2px;
+        }
+
+        .katex-block {
+            display: block;
+            text-align: center;
+            padding: 15px;
+            margin: 15px 0;
+            background: #f9f9f9;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+
+        .katex {
+            font-size: 1.1em;
+        }
+
+        .katex-display {
+            margin: 10px 0;
+        }
+
+        .progress-container {
+            padding: 40px;
+            text-align: center;
+        }
+
+        .progress-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+        }
+
+        .progress-text {
+            font-size: 1.1rem;
+            margin-bottom: 10px;
+            color: #333;
+        }
+
+        .progress-detail {
+            font-size: 0.9rem;
+            color: #666;
+            margin-bottom: 20px;
+        }
+
+        .progress-bar {
+            width: 80%;
+            max-width: 400px;
+            height: 10px;
+            background-color: #e0e0e0;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 0 auto 20px;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border-radius: 5px;
+            transition: width 0.3s ease;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #e0e0e0;
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .task-action-btn {
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+            background: white;
+            cursor: pointer;
+            font-size: 0.75rem;
+        }
+
+        .task-action-btn:hover {
+            background: #f5f5f5;
+        }
+
+        .task-action-btn.delete:hover {
+            background: #fee;
+            border-color: #ef4444;
+            color: #ef4444;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-title">📄 文档解析系统</div>
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📤</div>
+                    <div class="upload-text">点击或拖拽上传文件</div>
+                    <div class="upload-hint">支持 PDF、PNG、JPG 格式</div>
+                </div>
+                <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg" style="display: none;">
+            </div>
+            <div class="task-section">
+                <div class="task-header">
+                    <span>📋 文件列表</span>
+                    <span id="taskCount">0</span>
+                </div>
+                <div class="task-list" id="taskList"></div>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title" id="headerTitle">📝 文档解析</div>
+                <div class="header-actions" id="headerActions"></div>
+            </header>
+
+            <div class="preview-container">
+                <div class="preview-pane">
+                    <div class="pane-header">
+                        <span class="pane-title">📄 PDF 原文</span>
+                        <div class="zoom-controls" id="zoomControls" style="display: none;">
+                            <button class="zoom-btn" id="zoomOutBtn">➖</button>
+                            <span class="zoom-level" id="zoomLevel">100%</span>
+                            <button class="zoom-btn" id="zoomInBtn">➕</button>
+                            <button class="zoom-btn" id="zoomFitBtn">⬜</button>
+                        </div>
+                    </div>
+                    <div class="pane-content" id="pdfPane">
+                        <div class="pdf-preview" id="pdfPreview"></div>
+                    </div>
+                </div>
+
+                <div class="preview-pane">
+                    <div class="pane-header">
+                        <span class="pane-title">📝 解析结果</span>
+                        <div class="tab-container" id="tabContainer">
+                            <button class="tab-btn active" data-tab="markdown">Markdown</button>
+                            <button class="tab-btn" data-tab="json">JSON</button>
+                        </div>
+                    </div>
+                    <div class="pane-content" id="resultPane">
+                        <div class="markdown-preview" id="markdownPreview"></div>
+                        <div class="json-preview" id="jsonPreview"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const API_BASE = `${window.location.protocol}//${window.location.hostname}:8000/api`;
+
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        class App {
+            constructor() {
+                this.currentTaskId = null;
+                this.currentData = null;
+                this.currentTab = 'markdown';
+                this.pdfDoc = null;
+                this.pdfScale = 1.0;
+                this.taskList = [];
+                this.pollInterval = null;
+
+                this.pdfMaskLayerTimeout = null;
+                this.pdfIdleTimeout = null;
+                this.pdfBlocksVisible = false;
+                this.isMouseOnPdfBlock = false;
+
+                this.isRenderingPdf = false;
+                this.pendingRenderResolve = null;
+                this.currentRenderId = 0;
+                this.largePdfTaskIds = new Set();
+
+                this.initElements();
+                this.initEventListeners();
+                this.loadTasks();
+            }
+
+            initElements() {
+                this.elements = {
+                    uploadArea: document.getElementById('uploadArea'),
+                    fileInput: document.getElementById('fileInput'),
+                    taskList: document.getElementById('taskList'),
+                    taskCount: document.getElementById('taskCount'),
+                    headerTitle: document.getElementById('headerTitle'),
+                    headerActions: document.getElementById('headerActions'),
+                    pdfPreview: document.getElementById('pdfPreview'),
+                    markdownPreview: document.getElementById('markdownPreview'),
+                    jsonPreview: document.getElementById('jsonPreview'),
+                    tabContainer: document.getElementById('tabContainer'),
+                    zoomControls: document.getElementById('zoomControls'),
+                    zoomLevel: document.getElementById('zoomLevel'),
+                    pdfPane: document.getElementById('pdfPane')
+                };
+            }
+
+            initEventListeners() {
+                this.elements.uploadArea.addEventListener('click', () => this.elements.fileInput.click());
+                this.elements.uploadArea.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    this.elements.uploadArea.classList.add('drag-over');
+                });
+                this.elements.uploadArea.addEventListener('dragleave', () => {
+                    this.elements.uploadArea.classList.remove('drag-over');
+                });
+                this.elements.uploadArea.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    this.elements.uploadArea.classList.remove('drag-over');
+                    if (e.dataTransfer.files.length > 0) {
+                        this.handleUpload(e.dataTransfer.files[0]);
+                    }
+                });
+                this.elements.fileInput.addEventListener('change', (e) => {
+                    if (e.target.files.length > 0) {
+                        this.handleUpload(e.target.files[0]);
+                    }
+                });
+
+                this.elements.tabContainer.addEventListener('click', (e) => {
+                    if (e.target.classList.contains('tab-btn')) {
+                        this.switchTab(e.target.dataset.tab);
+                    }
+                });
+
+                document.getElementById('zoomInBtn')?.addEventListener('click', () => this.setZoom(this.pdfScale * 1.25));
+                document.getElementById('zoomOutBtn')?.addEventListener('click', () => this.setZoom(this.pdfScale / 1.25));
+                document.getElementById('zoomFitBtn')?.addEventListener('click', () => this.fitToWidth());
+
+                this.elements.pdfPane.addEventListener('wheel', (e) => {
+                    if (e.ctrlKey) {
+                        e.preventDefault();
+                        this.handleCtrlWheelZoom(e);
+                    }
+                }, { passive: false });
+            }
+
+            async checkPdfPageCount(file) {
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    return pdf.numPages;
+                } catch (error) {
+                    console.error('Error checking PDF page count:', error);
+                    return 0;
+                }
+            }
+
+            async handleUpload(file) {
+                const validExtensions = ['.pdf', '.png', '.jpg', '.jpeg'];
+                const ext = '.' + file.name.split('.').pop().toLowerCase();
+                if (!validExtensions.includes(ext)) {
+                    alert('不支持的文件格式');
+                    return;
+                }
+
+                let pageCount = 0;
+                let isLargePdf = false;
+
+                if (ext === '.pdf') {
+                    pageCount = await this.checkPdfPageCount(file);
+                    if (pageCount > 80) {
+                        isLargePdf = true;
+                        const proceed = confirm(`⚠️ 警告：PDF文档共有 ${pageCount} 页，超过80页限制。
+
+由于性能限制，超过80页的文档将无法进行解析，但您可以上传并预览PDF原文。
+
+是否继续上传？`);
+                        if (!proceed) {
+                            return;
+                        }
+                    }
+                }
+
+                const formData = new FormData();
+                formData.append('file', file);
+                if (isLargePdf) {
+                    formData.append('is_large_pdf', 'true');
+                }
+
+                try {
+                    const response = await fetch(`${API_BASE}/upload`, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    if (!response.ok) throw new Error('上传失败');
+
+                    const data = await response.json();
+
+                    if (isLargePdf) {
+                        this.largePdfTaskIds.add(data.task_id);
+                    }
+
+                    await this.loadTasks();
+                    await this.selectTask(data.task_id);
+                } catch (error) {
+                    alert('上传失败: ' + error.message);
+                }
+            }
+
+            async loadTasks() {
+                try {
+                    const response = await fetch(`${API_BASE}/tasks`);
+                    if (!response.ok) throw new Error('获取任务列表失败');
+                    const data = await response.json();
+                    this.taskList = data.tasks || [];
+                    this.renderTaskList();
+                } catch (error) {
+                    console.error('Load tasks error:', error);
+                }
+            }
+
+            renderTaskList() {
+                this.elements.taskCount.textContent = this.taskList.length;
+
+                if (this.taskList.length === 0) {
+                    this.elements.taskList.innerHTML = `
+                        <div class="empty-state" style="padding: 20px;">
+                            <div style="font-size: 32px;">📂</div>
+                            <div style="margin-top: 10px; color: #999;">暂无上传文件</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                this.elements.taskList.innerHTML = this.taskList.map(task => {
+                    const statusIcon = this.getStatusIcon(task);
+                    const statusText = this.getStatusText(task);
+                    let actionButtons = '';
+
+                    if (task.status === 'uploaded') {
+                        actionButtons = `
+                            <button class="btn btn-primary" onclick="event.stopPropagation(); app.startParse('${task.task_id}')">
+                                ▶️ 开始解析
+                            </button>
+                        `;
+                    } else if (task.status === 'completed' && task.has_result) {
+                        actionButtons = `
+                            <button class="btn" onclick="event.stopPropagation(); app.downloadFile('${task.task_id}', 'markdown')">📥 MD</button>
+                            <button class="btn" onclick="event.stopPropagation(); app.downloadFile('${task.task_id}', 'json')">📥 JSON</button>
+                        `;
+                    }
+
+                    return `
+                        <div class="task-item ${task.status} ${task.task_id === this.currentTaskId ? 'active' : ''}"
+                             onclick="app.selectTask('${task.task_id}')">
+                            <div class="task-name" title="${task.filename}">📄 ${task.filename}</div>
+                            <div class="task-status">
+                                ${statusIcon} ${statusText}
+                            </div>
+                            <div class="task-actions">
+                                ${actionButtons}
+                                <button class="task-action-btn delete" onclick="event.stopPropagation(); app.deleteTask('${task.task_id}')">🗑️</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            getStatusIcon(task) {
+                if (task.processing) return '⏳';
+                switch (task.status) {
+                    case 'completed': return '✅';
+                    case 'failed': return '❌';
+                    case 'pending': return '⏳';
+                    case 'uploaded': return '📤';
+                    default: return '📋';
+                }
+            }
+
+            getStatusText(task) {
+                if (task.processing) return '处理中...';
+                switch (task.status) {
+                    case 'completed': return '已完成';
+                    case 'failed': return task.message || '处理失败';
+                    case 'pending': return '待处理';
+                    case 'uploaded': return '已上传';
+                    default: return task.message || '未知';
+                }
+            }
+
+            async selectTask(taskId) {
+                this.stopPolling();
+                this.currentTaskId = taskId;
+                this.currentData = null;
+
+                this.clearPdf();
+                this.elements.markdownPreview.innerHTML = '';
+                this.elements.jsonPreview.textContent = '';
+                document.querySelectorAll('.pdf-bounding-box').forEach(box => box.remove());
+
+                await this.loadTasks();
+
+                const task = this.taskList.find(t => t.task_id === taskId);
+                if (!task) {
+                    this.showEmptyState();
+                    return;
+                }
+
+                this.elements.headerTitle.textContent = task.filename;
+
+                if (task.status === 'completed' && task.has_result) {
+                    await this.loadTaskResult(taskId);
+                } else if (task.status === 'uploaded') {
+                    await this.showUploadedState(task.filename, taskId);
+                    await this.loadPdfPreview(taskId);
+                } else if (task.status === 'pending' || task.status === 'processing' || task.processing) {
+                    this.startPolling(taskId);
+                    await this.loadPdfPreview(taskId);
+                } else {
+                    this.showEmptyState();
+                }
+            }
+
+            async startParse(taskId) {
+                if (this.largePdfTaskIds?.has(taskId)) {
+                    alert('⚠️ 文档页数超过80页限制，无法进行解析。\n\n您可以上传并预览PDF原文，但无法进行文档解析。');
+                    return;
+                }
+
+                try {
+                    const postOptions = {
+                        remove_page_breaks: document.getElementById('post_remove_page_breaks')?.checked ?? true,
+                        convert_table_figure_refs: document.getElementById('post_convert_table_figure')?.checked ?? true,
+                        enhance_formula_numbers: document.getElementById('post_enhance_formula_numbers')?.checked ?? true,
+                        convert_img_to_markdown: document.getElementById('post_convert_img_to_md')?.checked ?? true
+                    };
+
+                    const response = await fetch(`${API_BASE}/parse/${taskId}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ post_options: postOptions })
+                    });
+                    if (!response.ok) {
+                        const data = await response.json();
+                        throw new Error(data.message || '启动解析失败');
+                    }
+                    await this.loadTasks();
+                    await this.selectTask(taskId);
+                } catch (error) {
+                    alert('启动解析失败: ' + error.message);
+                }
+            }
+
+            startPolling(taskId) {
+                this.stopPolling();
+
+                this.showProcessingState('正在连接服务器...');
+
+                this.pollInterval = setInterval(async () => {
+                    if (this.currentTaskId !== taskId) {
+                        this.stopPolling();
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch(`${API_BASE}/status/${taskId}`);
+                        if (!response.ok) return;
+
+                        const data = await response.json();
+                        this.updateProgressDisplay(data);
+
+                        if (data.status === 'completed') {
+                            this.stopPolling();
+                            await this.loadTasks();
+                            await this.loadTaskResult(taskId);
+                        } else if (data.status === 'failed') {
+                            this.stopPolling();
+                            await this.loadTasks();
+                            this.showErrorState(data.message || '处理失败');
+                        }
+                    } catch (error) {
+                        console.error('Polling error:', error);
+                    }
+                }, 1000);
+            }
+
+            stopPolling() {
+                if (this.pollInterval) {
+                    clearInterval(this.pollInterval);
+                    this.pollInterval = null;
+                }
+            }
+
+            updateProgressDisplay(data) {
+                const container = document.getElementById('progressContainer');
+                if (!container) {
+                    this.showProcessingState(data.message || '正在连接服务器...');
+                    return;
+                }
+
+                const progressText = document.getElementById('progressText');
+                const progressDetail = document.getElementById('progressDetail');
+                const progressBarFill = document.getElementById('progressBarFill');
+
+                if (!progressText) {
+                    this.showProcessingState(data.message || '正在加载...');
+                    return;
+                }
+
+                let message = '正在解析文档...';
+                let detail = '';
+                let percent = 0;
+
+                if (data.status === 'pending') {
+                    message = '等待处理...';
+                    detail = data.message || '任务已加入队列，请稍候';
+                    percent = 0;
+                } else if (data.status === 'processing') {
+                    if (data.progress) {
+                        const { current_page, total_pages, stage } = data.progress;
+
+                        if (stage === 'initializing') {
+                            message = '正在初始化解析器...';
+                            detail = '准备解析环境，请稍候';
+                            percent = 2;
+                        } else if (stage === 'converting') {
+                            message = `正在转换第 ${current_page}/${total_pages} 页为图片`;
+                            detail = '将PDF页面转换为图片中，请稍候...';
+                            if (total_pages > 0 && current_page > 0) {
+                                percent = Math.round((current_page / total_pages) * 20);
+                            } else if (current_page === 0) {
+                                percent = 5;
+                            }
+                        } else if (stage === 'ocr') {
+                            message = `正在OCR识别第 ${current_page}/${total_pages} 页`;
+                            detail = '正在识别文档内容，提取文字、表格、公式...';
+                            if (total_pages > 0) {
+                                percent = 20 + Math.round(((current_page - 1) / total_pages) * 75);
+                            }
+                        } else if (stage === 'completed') {
+                            message = `已完成 ${current_page}/${total_pages} 页`;
+                            detail = '正在整理解析结果...';
+                            percent = 95;
+                        } else {
+                            message = data.message || `正在处理第 ${current_page}/${total_pages} 页`;
+                            detail = '正在处理中，请稍候...';
+                            if (total_pages > 0 && current_page > 0) {
+                                percent = Math.round((current_page / total_pages) * 50);
+                            }
+                        }
+                    } else {
+                        message = '正在初始化...';
+                        detail = '准备解析环境，请稍候';
+                        percent = 2;
+                    }
+                } else {
+                    message = data.message || '正在加载...';
+                    detail = '请稍候...';
+                }
+
+                progressText.textContent = message;
+                if (progressDetail) {
+                    progressDetail.textContent = detail;
+                }
+
+                if (progressBarFill) {
+                    progressBarFill.style.width = `${percent}%`;
+                }
+            }
+
+            showProcessingState(initialMessage = '正在连接服务器...') {
+                this.elements.markdownPreview.innerHTML = `
+                    <div id="progressContainer" class="progress-container">
+                        <div class="progress-icon">⏳</div>
+                        <div id="progressText" class="progress-text">${initialMessage}</div>
+                        <div id="progressDetail" class="progress-detail">请耐心等待...</div>
+                        <div class="progress-bar">
+                            <div id="progressBarFill" class="progress-bar-fill" style="width: 0%"></div>
+                        </div>
+                        <div class="spinner"></div>
+                    </div>
+                `;
+                this.elements.jsonPreview.textContent = '';
+                this.elements.headerActions.innerHTML = '';
+            }
+
+            async showUploadedState(filename, taskId) {
+                const isLargePdf = this.largePdfTaskIds?.has(taskId);
+                let warningHtml = '';
+                let parseButtonHtml = '';
+
+                if (isLargePdf) {
+                    warningHtml = `
+                        <div style="margin-top: 15px; padding: 15px; background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; text-align: left;">
+                            <div style="font-size: 1rem; font-weight: 600; color: #856404; margin-bottom: 8px;">⚠️ 文档页数超过80页限制</div>
+                            <div style="font-size: 0.9rem; color: #856404;">由于性能限制，此类文档无法进行解析，但您仍然可以上传并预览PDF原文。</div>
+                        </div>
+                    `;
+                    parseButtonHtml = '';
+                } else {
+                    warningHtml = `
+                        <div class="post-process-options" style="margin-top: 15px; padding: 12px; background: #f8f9fa; border-radius: 6px;">
+                            <div style="font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; color: #495057;">后处理选项（可选）:</div>
+                            <label style="display: block; margin: 6px 0; font-size: 0.9rem; cursor: pointer;">
+                                <input type="checkbox" id="post_remove_page_breaks" checked style="margin-right: 6px;">
+                                删除页面分隔符 (--- Page X ---)
+                            </label>
+                            <label style="display: block; margin: 6px 0; font-size: 0.9rem; cursor: pointer;">
+                                <input type="checkbox" id="post_convert_table_figure" checked style="margin-right: 6px;">
+                                转换表格/图片索引为 Markdown 格式
+                            </label>
+                            <label style="display: block; margin: 6px 0; font-size: 0.9rem; cursor: pointer;">
+                                <input type="checkbox" id="post_enhance_formula_numbers" checked style="margin-right: 6px;">
+                                为公式添加编号
+                            </label>
+                            <label style="display: block; margin: 6px 0; font-size: 0.9rem; cursor: pointer;">
+                                <input type="checkbox" id="post_convert_img_to_md" checked style="margin-right: 6px;">
+                                将 HTML 图片转换为 Markdown 格式
+                            </label>
+                        </div>
+                    `;
+                    parseButtonHtml = `
+                        <div style="margin-top: 20px;">
+                            <button class="btn btn-primary" onclick="app.startParse('${this.currentTaskId}')" style="padding: 12px 24px; font-size: 1rem;">
+                                ▶️ 开始解析
+                            </button>
+                        </div>
+                    `;
+                }
+
+                this.elements.markdownPreview.innerHTML = `
+                    <div class="progress-container">
+                        <div class="progress-icon">📝</div>
+                        <div class="progress-text">${filename}</div>
+                        <div class="progress-detail">文件已上传，等待解析</div>
+                        ${warningHtml}
+                        ${parseButtonHtml}
+                    </div>
+                `;
+                this.elements.jsonPreview.textContent = '';
+                this.elements.headerActions.innerHTML = '';
+            }
+
+            showEmptyState() {
+                this.elements.markdownPreview.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">✨</div>
+                        <div class="empty-state-text">解析结果将显示在这里</div>
+                        <div class="empty-state-hint">请先选择一个文件或上传新文件</div>
+                    </div>
+                `;
+                this.elements.jsonPreview.textContent = '';
+                this.elements.headerActions.innerHTML = '';
+            }
+
+            showErrorState(message) {
+                this.elements.markdownPreview.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">❌</div>
+                        <div class="empty-state-text">处理失败</div>
+                        <div class="empty-state-hint">${message}</div>
+                    </div>
+                `;
+            }
+
+            async loadTaskResult(taskId) {
+                try {
+                    const response = await fetch(`${API_BASE}/status/${taskId}`);
+                    if (!response.ok) throw new Error('获取结果失败');
+
+                    const data = await response.json();
+
+                    if (data.status !== 'completed') {
+                        return;
+                    }
+
+                    this.currentData = data;
+
+                    await this.loadPdfPreview(taskId);
+
+                    await new Promise(resolve => setTimeout(resolve, 200));
+
+                    this.renderResults(data);
+
+                } catch (error) {
+                    console.error('Load result error:', error);
+                    this.showErrorState('加载结果失败');
+                }
+            }
+
+            renderResults(data) {
+                if (data.native_pages && data.native_pages.length > 0) {
+                    let totalBlocks = 0;
+                    data.native_pages.forEach(page => {
+                        const blocks = page.parsing_res_list || [];
+                        blocks.forEach(b => {
+                            const label = b.block_label || '';
+                            if (!['header', 'footer', 'header_image', 'footer_image', 'aside_text', 'number', 'footnote'].includes(label)) {
+                                totalBlocks++;
+                            }
+                        });
+                    });
+
+                    if (totalBlocks > 0) {
+                        const { html, blocksForPdf } = this.renderNativePages(data.native_pages, this.currentTaskId);
+                        this.elements.markdownPreview.innerHTML = html;
+
+                        this.currentData.blocks = blocksForPdf;
+
+                        setTimeout(() => {
+                            this.addPdfBoxes(blocksForPdf);
+                            this.addMdListeners();
+                        }, 100);
+                    } else if (data.demo_markdown) {
+                        this.elements.markdownPreview.innerHTML = marked.parse(data.demo_markdown);
+                    }
+                } else if (data.demo_markdown) {
+                    this.elements.markdownPreview.innerHTML = marked.parse(data.demo_markdown);
+                }
+
+                this.elements.jsonPreview.textContent = JSON.stringify(data, null, 2);
+
+                this.elements.headerActions.innerHTML = `
+                    <button class="btn btn-primary" onclick="app.downloadFile('${this.currentTaskId}', 'markdown')">下载 Markdown</button>
+                    <button class="btn" onclick="app.downloadFile('${this.currentTaskId}', 'json')">下载 JSON</button>
+                `;
+
+                setTimeout(() => this.renderLatexFormulas(), 100);
+            }
+
+            renderLatexFormulas() {
+                const container = this.elements.markdownPreview;
+                if (!container) return;
+
+                container.querySelectorAll('.md-block').forEach(block => {
+                    const label = block.dataset.label || 'text';
+                    const labelHtml = `<span class="md-label" style="position: absolute; top: -24px; left: 0; background: linear-gradient(135deg, #ff6b6b, #ee5a5a); color: white; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; display: none; z-index: 10; box-shadow: 0 3px 8px rgba(0,0,0,0.3);">${label}</span>`;
+
+                    let contentDiv = block.querySelector('.md-content');
+                    let content = contentDiv ? contentDiv.textContent : block.textContent;
+
+                    if (content.includes('$$') || content.includes('$')) {
+                        try {
+                            let html = content;
+
+                            html = html.replace(/\$\$([\s\S]*?)\$\$/g, (match, formula) => {
+                                try {
+                                    const cleaned = formula.trim();
+                                    return `<div class="katex-block" data-formula="${this.escapeHtml(cleaned)}"></div>`;
+                                } catch (e) {
+                                    return match;
+                                }
+                            });
+
+                            html = html.replace(/\$([^\$\n]+?)\$/g, (match, formula) => {
+                                try {
+                                    const cleaned = formula.trim();
+                                    return `<span class="katex-inline" data-formula="${this.escapeHtml(cleaned)}"></span>`;
+                                } catch (e) {
+                                    return match;
+                                }
+                            });
+
+                            if (contentDiv) {
+                                contentDiv.innerHTML = html;
+                            } else {
+                                block.innerHTML = labelHtml + `<span class="md-content">${html}</span>`;
+                            }
+                        } catch (e) {
+                            console.warn('Latex render error:', e);
+                        }
+                    }
+                });
+
+                container.querySelectorAll('.katex-block').forEach(el => {
+                    const formula = el.dataset.formula;
+                    if (formula) {
+                        try {
+                            katex.render(formula, el, {
+                                displayMode: true,
+                                throwOnError: false,
+                                output: 'html'
+                            });
+                        } catch (e) {
+                            el.textContent = `$$${formula}$$`;
+                        }
+                    }
+                });
+
+                container.querySelectorAll('.katex-inline').forEach(el => {
+                    const formula = el.dataset.formula;
+                    if (formula) {
+                        try {
+                            katex.render(formula, el, {
+                                displayMode: false,
+                                throwOnError: false,
+                                output: 'html'
+                            });
+                        } catch (e) {
+                            el.textContent = `$${formula}$`;
+                        }
+                    }
+                });
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            renderNativePages(nativePages, taskId) {
+                let html = '';
+                let blockIndex = 0;
+                const blocksForPdf = [];
+
+                nativePages.forEach((pageData, pageIndex) => {
+                    if (!pageData || !pageData.parsing_res_list) return;
+
+                    const pageWidth = pageData.width || 800;
+                    const pageHeight = pageData.height || 1000;
+
+                    html += `<div class="md-page" style="margin-bottom: 40px; padding-bottom: 20px; border-bottom: 2px solid #e0e0e0;">`;
+
+                    pageData.parsing_res_list.forEach((block, idx) => {
+                        const label = block.block_label || 'text';
+                        if (['header', 'footer', 'header_image', 'footer_image', 'aside_text', 'number', 'footnote'].includes(label)) {
+                            return;
+                        }
+
+                        const blockId = blockIndex;
+                        const bbox = block.block_bbox || [0, 0, pageWidth, pageHeight];
+                        const blockContent = block.block_content || '';
+
+                        blocksForPdf.push({
+                            id: blockId,
+                            page: pageIndex + 1,
+                            label: label,
+                            bbox: bbox,
+                            pageWidth: pageWidth,
+                            pageHeight: pageHeight,
+                            content: blockContent
+                        });
+
+                        let tag = 'p';
+                        let style = '';
+
+                        switch (label) {
+                            case 'doc_title':
+                                tag = 'h1';
+                                break;
+                            case 'paragraph_title':
+                                tag = 'h2';
+                                break;
+                            case 'abstract':
+                                tag = 'div';
+                                style = 'background: #f5f5f5; padding: 15px; border-left: 4px solid #667eea; margin: 15px 0;';
+                                break;
+                            case 'display_formula':
+                                tag = 'div';
+                                style = 'text-align: center; padding: 15px; margin: 15px 0; background: #f9f9f9; border-radius: 8px;';
+                                break;
+                        }
+
+                        let content = block.block_content || '';
+                        const escapedContent = this.escapeHtml(content);
+                        const dataContent = encodeURIComponent(content);
+
+                        if (label === 'image' || label === 'chart' || label === 'figure') {
+                            const imgContent = content.replace(/src="imgs\/([^"]+)"/g, (match, filename) => {
+                                return `src="${API_BASE}/output/${taskId}/imgs/${filename}"`;
+                            });
+                            html += `<div class="md-block" data-block-id="${blockId}" data-label="${label}" data-full-content="${dataContent}" style="position: relative; ${style}">
+                                <span class="md-label">${label}</span>
+                                <span class="md-content">${imgContent}</span>
+                                <button class="copy-btn" onclick="app.copyBlockContent(this, event)">复制</button>
+                            </div>`;
+                        } else {
+                            html += `<${tag} class="md-block" data-block-id="${blockId}" data-label="${label}" data-full-content="${dataContent}" style="position: relative; ${style}">
+                                <span class="md-label">${label}</span>
+                                <span class="md-content">${escapedContent}</span>
+                                <button class="copy-btn" onclick="app.copyBlockContent(this, event)">复制</button>
+                            </${tag}>`;
+                        }
+
+                        blockIndex++;
+                    });
+
+                    html += '</div>';
+                });
+
+                return { html, blocksForPdf };
+            }
+
+            addPdfBoxes(blocks) {
+                if (!blocks || blocks.length === 0) {
+                    console.log('No blocks to add');
+                    return;
+                }
+
+                this.clearPdfMaskLayerTimer();
+                this.clearPdfIdleTimer();
+                this.isMouseOnPdfBlock = false;
+
+                document.querySelectorAll('.pdf-bounding-box').forEach(box => box.remove());
+
+                const pageContainers = document.querySelectorAll('.pdf-page-container');
+                if (pageContainers.length === 0) {
+                    console.log('No page containers found');
+                    return;
+                }
+
+                this.showPdfMaskLayers();
+
+                pageContainers.forEach((container, index) => {
+                    const pageNum = index + 1;
+                    const canvas = container.querySelector('canvas');
+                    if (!canvas) return;
+
+                    const pageBlocks = blocks.filter(b => b.page === pageNum);
+                    if (pageBlocks.length === 0) {
+                        console.log(`No blocks found for page ${pageNum}`);
+                        return;
+                    }
+
+                    const maskLayer = container.querySelector('.pdf-mask-layer');
+                    if (!maskLayer) return;
+
+                    console.log(`Adding ${pageBlocks.length} boxes to page ${pageNum}, canvas: ${canvas.width}x${canvas.height}`);
+
+                    pageBlocks.forEach(block => {
+                        const box = document.createElement('div');
+                        box.className = 'pdf-bounding-box';
+                        box.dataset.blockId = block.id;
+                        box.dataset.page = block.page;
+                        box.dataset.fullContent = encodeURIComponent(block.content || '');
+
+                        const pageWidth = block.pageWidth || 800;
+                        const pageHeight = block.pageHeight || 1000;
+
+                        const scaleX = canvas.width / pageWidth;
+                        const scaleY = canvas.height / pageHeight;
+
+                        const left = Math.max(0, block.bbox[0] * scaleX);
+                        const top = Math.max(0, block.bbox[1] * scaleY);
+                        const width = Math.max(1, (block.bbox[2] - block.bbox[0]) * scaleX);
+                        const height = Math.max(1, (block.bbox[3] - block.bbox[1]) * scaleY);
+
+                        box.style.left = `${left}px`;
+                        box.style.top = `${top}px`;
+                        box.style.width = `${width}px`;
+                        box.style.height = `${height}px`;
+
+                        box.innerHTML = `<span class="box-label">${block.label || block.type || 'block'}</span><button class="copy-btn" onclick="app.copyBlockContent(this, event)">复制</button>`;
+
+                        box.addEventListener('mouseenter', () => {
+                            this.isMouseOnPdfBlock = true;
+                            this.onPdfBlockInteraction();
+                            this.highlightBlock(block.id);
+                            if (box.dataset.copyTimer) {
+                                clearTimeout(parseInt(box.dataset.copyTimer));
+                                box.dataset.copyTimer = null;
+                            }
+                        });
+                        box.addEventListener('mouseleave', () => {
+                            this.isMouseOnPdfBlock = false;
+                            const copyBtn = box.querySelector('.copy-btn');
+                            if (copyBtn && !copyBtn.classList.contains('copied') && !copyBtn.matches(':hover')) {
+                                const timer = setTimeout(() => {
+                                    if (!copyBtn.matches(':hover')) {
+                                        box.classList.remove('clicked');
+                                    }
+                                    box.dataset.copyTimer = null;
+                                }, 800);
+                                box.dataset.copyTimer = timer.toString();
+                            }
+                            this.scheduleHidePdfMask(500);
+                        });
+                        box.addEventListener('click', (e) => {
+                            if (e.target.classList.contains('copy-btn')) return;
+                            this.scrollToCorrespondingMdBlock(block.id);
+                            box.classList.add('clicked');
+                        });
+
+                        maskLayer.appendChild(box);
+                    });
+                });
+
+                this.scheduleHidePdfMask(500);
+                this.startPdfIdleTimer();
+            }
+
+            showPdfMaskLayers() {
+                this.pdfBlocksVisible = true;
+                document.querySelectorAll('.pdf-mask-layer').forEach(layer => {
+                    layer.style.opacity = '1';
+                    layer.style.pointerEvents = 'auto';
+                });
+            }
+
+            hidePdfMaskLayers() {
+                this.pdfBlocksVisible = false;
+                document.querySelectorAll('.pdf-mask-layer').forEach(layer => {
+                    layer.style.opacity = '0';
+                    layer.style.pointerEvents = 'none';
+                });
+            }
+
+            onPdfBlockInteraction() {
+                this.showPdfMaskLayers();
+                this.startPdfIdleTimer();
+            }
+
+            scheduleHidePdfMask(delay) {
+                this.clearPdfMaskLayerTimer();
+                this.pdfMaskLayerTimeout = setTimeout(() => {
+                    if (!this.isMouseOnPdfBlock) {
+                        this.hidePdfMaskLayers();
+                    }
+                }, delay);
+            }
+
+            clearPdfMaskLayerTimer() {
+                if (this.pdfMaskLayerTimeout) {
+                    clearTimeout(this.pdfMaskLayerTimeout);
+                    this.pdfMaskLayerTimeout = null;
+                }
+            }
+
+            startPdfIdleTimer() {
+                this.clearPdfIdleTimer();
+                this.pdfIdleTimeout = setTimeout(() => {
+                    this.hidePdfMaskLayers();
+                }, 5000);
+            }
+
+            clearPdfIdleTimer() {
+                if (this.pdfIdleTimeout) {
+                    clearTimeout(this.pdfIdleTimeout);
+                    this.pdfIdleTimeout = null;
+                }
+            }
+
+            addMdListeners() {
+                this.elements.markdownPreview.querySelectorAll('.md-block').forEach(el => {
+                    el.addEventListener('mouseenter', () => {
+                        const blockId = parseInt(el.dataset.blockId);
+                        if (!isNaN(blockId)) {
+                            this.highlightBlock(blockId);
+                            this.onPdfBlockInteraction();
+                        }
+                        if (el.dataset.copyTimer) {
+                            clearTimeout(parseInt(el.dataset.copyTimer));
+                            el.dataset.copyTimer = null;
+                        }
+                    });
+                    el.addEventListener('mouseleave', () => {
+                        this.clearHighlight();
+                        const copyBtn = el.querySelector('.copy-btn');
+                        if (copyBtn && !copyBtn.classList.contains('copied') && !copyBtn.matches(':hover')) {
+                            const timer = setTimeout(() => {
+                                if (!copyBtn.matches(':hover')) {
+                                    el.classList.remove('clicked');
+                                }
+                                el.dataset.copyTimer = null;
+                            }, 800);
+                            el.dataset.copyTimer = timer.toString();
+                        }
+                    });
+                    el.addEventListener('click', (e) => {
+                        if (e.target.classList.contains('copy-btn')) return;
+                        const blockId = parseInt(el.dataset.blockId);
+                        if (!isNaN(blockId)) {
+                            this.scrollToCorrespondingPdfBlock(blockId);
+                            el.classList.add('clicked');
+                        }
+                    });
+                });
+            }
+
+            scrollToCorrespondingPdfBlock(blockId) {
+                const pdfBlock = document.querySelector(`.pdf-bounding-box[data-block-id="${blockId}"]`);
+                if (pdfBlock) {
+                    pdfBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    this.highlightBlock(blockId);
+                    setTimeout(() => {
+                        pdfBlock.classList.add('active');
+                    }, 100);
+                }
+            }
+
+            scrollToCorrespondingMdBlock(blockId) {
+                const mdBlock = this.elements.markdownPreview.querySelector(`.md-block[data-block-id="${blockId}"]`);
+                if (mdBlock) {
+                    mdBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    this.highlightBlock(blockId);
+                    this.onPdfBlockInteraction();
+                    setTimeout(() => {
+                        mdBlock.classList.add('active');
+                    }, 100);
+                }
+            }
+
+            copyBlockContent(copyBtn, event) {
+                if (event) {
+                    event.stopPropagation();
+                }
+
+                const block = copyBtn.closest('.md-block, .pdf-bounding-box');
+                if (!block) return;
+
+                const content = decodeURIComponent(block.dataset.fullContent || '');
+                if (!content) {
+                    console.warn('No content to copy');
+                    return;
+                }
+
+                block.classList.add('clicked');
+
+                navigator.clipboard.writeText(content).then(() => {
+                    const originalText = copyBtn.textContent;
+                    copyBtn.textContent = '已复制!';
+                    copyBtn.classList.add('copied');
+
+                    setTimeout(() => {
+                        copyBtn.textContent = originalText;
+                        copyBtn.classList.remove('copied');
+                        block.classList.remove('clicked');
+                    }, 3000);
+                }).catch(err => {
+                    console.error('Failed to copy:', err);
+                    copyBtn.textContent = '复制失败';
+                    setTimeout(() => {
+                        copyBtn.textContent = '复制';
+                        block.classList.remove('clicked');
+                    }, 1500);
+                });
+            }
+
+            highlightBlock(blockId) {
+                document.querySelectorAll('.pdf-bounding-box, .md-block').forEach(el => {
+                    el.classList.toggle('active', parseInt(el.dataset.blockId) === blockId);
+                });
+            }
+
+            clearHighlight() {
+                document.querySelectorAll('.pdf-bounding-box.active, .md-block.active').forEach(el => {
+                    el.classList.remove('active');
+                });
+            }
+
+            switchTab(tab) {
+                this.currentTab = tab;
+                document.querySelectorAll('.tab-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.tab === tab);
+                });
+                this.elements.markdownPreview.style.display = tab === 'markdown' ? '' : 'none';
+                this.elements.jsonPreview.classList.toggle('visible', tab === 'json');
+            }
+
+            downloadFile(taskId, fileType) {
+                window.open(`${API_BASE}/download/${taskId}/${fileType}`);
+            }
+
+            async deleteTask(taskId) {
+                if (!confirm('确定要删除这个任务吗？')) return;
+
+                try {
+                    const response = await fetch(`${API_BASE}/task/${taskId}`, {
+                        method: 'DELETE'
+                    });
+                    if (!response.ok) throw new Error('删除失败');
+
+                    this.largePdfTaskIds.delete(taskId);
+
+                    if (this.currentTaskId === taskId) {
+                        this.currentTaskId = null;
+                        this.currentData = null;
+                        this.clearPdf();
+                        this.showEmptyState();
+                        this.elements.headerTitle.textContent = '📝 文档解析';
+                    }
+
+                    await this.loadTasks();
+                } catch (error) {
+                    alert('删除失败: ' + error.message);
+                }
+            }
+
+            async loadPdfPreview(taskId) {
+                try {
+                    const response = await fetch(`${API_BASE}/uploads/${taskId}`);
+                    if (!response.ok) {
+                        this.clearPdf();
+                        return;
+                    }
+
+                    const infoResponse = await fetch(`${API_BASE}/pdfinfo/${taskId}`);
+                    if (!infoResponse.ok) {
+                        this.clearPdf();
+                        return;
+                    }
+                    const pdfInfo = await infoResponse.json();
+
+                    if (!pdfInfo.total_pages) {
+                        this.clearPdf();
+                        return;
+                    }
+
+                    const fileResponse = await fetch(`${API_BASE}/file/${taskId}/${pdfInfo.filename}`);
+                    if (!fileResponse.ok) {
+                        this.clearPdf();
+                        return;
+                    }
+                    const blob = await fileResponse.blob();
+                    const arrayBuffer = await blob.arrayBuffer();
+
+                    this.pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    this.elements.zoomControls.style.display = 'flex';
+                    this.pdfScale = 1.0;
+
+                    await this.renderPdfPages();
+
+                    setTimeout(() => this.fitToWidth(), 100);
+
+                } catch (error) {
+                    console.error('Load PDF error:', error);
+                    this.clearPdf();
+                }
+            }
+
+            async renderPdfPages() {
+                if (this.isRenderingPdf) {
+                    if (this.pendingRenderResolve) {
+                        this.pendingRenderResolve('cancelled');
+                    }
+                }
+
+                const renderId = ++this.currentRenderId;
+                this.isRenderingPdf = true;
+                this.pendingRenderResolve = null;
+
+                this.clearPdfMaskLayerTimer();
+                this.clearPdfIdleTimer();
+                this.isMouseOnPdfBlock = false;
+
+                this.elements.pdfPreview.innerHTML = '';
+
+                for (let i = 1; i <= this.pdfDoc.numPages; i++) {
+                    if (renderId !== this.currentRenderId) {
+                        this.isRenderingPdf = false;
+                        return;
+                    }
+
+                    try {
+                        await this.renderPage(i);
+                    } catch (error) {
+                        console.error(`Render page ${i} error:`, error);
+                    }
+                }
+
+                this.isRenderingPdf = false;
+
+                if (this.pendingRenderResolve) {
+                    const resolve = this.pendingRenderResolve;
+                    this.pendingRenderResolve = null;
+                    resolve('completed');
+                }
+            }
+
+            async renderPage(pageNum) {
+                try {
+                    const page = await this.pdfDoc.getPage(pageNum);
+                    const viewport = page.getViewport({ scale: this.pdfScale });
+
+                    const container = document.createElement('div');
+                    container.className = 'pdf-page-container';
+                    container.style.width = `${viewport.width}px`;
+                    container.style.height = `${viewport.height}px`;
+
+                    const canvas = document.createElement('canvas');
+                    const context = canvas.getContext('2d');
+
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+
+                    container.appendChild(canvas);
+                    this.elements.pdfPreview.appendChild(container);
+
+                    await page.render({
+                        canvasContext: context,
+                        viewport: viewport
+                    }).promise;
+
+                    const maskLayer = document.createElement('div');
+                    maskLayer.className = 'pdf-mask-layer';
+                    maskLayer.style.width = `${viewport.width}px`;
+                    maskLayer.style.height = `${viewport.height}px`;
+                    container.appendChild(maskLayer);
+                } catch (error) {
+                    console.error(`Render page ${pageNum} error:`, error);
+                }
+            }
+
+            async setZoom(newScale, mouseEvent = null) {
+                newScale = Math.max(0.25, Math.min(4.0, newScale));
+                if (newScale === this.pdfScale) return;
+
+                const pdfPane = this.elements.pdfPane;
+
+                let targetScrollX = null;
+                let targetScrollY = null;
+
+                if (mouseEvent) {
+                    const rect = pdfPane.getBoundingClientRect();
+                    const viewportMouseX = mouseEvent.clientX - rect.left;
+                    const viewportMouseY = mouseEvent.clientY - rect.top;
+
+                    const oldScrollX = pdfPane.scrollLeft;
+                    const oldScrollY = pdfPane.scrollTop;
+
+                    const mouseXInContent = viewportMouseX + oldScrollX;
+                    const mouseYInContent = viewportMouseY + oldScrollY;
+
+                    const ratio = newScale / this.pdfScale;
+
+                    targetScrollX = mouseXInContent * ratio - viewportMouseX;
+                    targetScrollY = mouseYInContent * ratio - viewportMouseY;
+                }
+
+                this.pdfScale = newScale;
+                this.elements.zoomLevel.textContent = Math.round(this.pdfScale * 100) + '%';
+
+                await this.renderPdfPages();
+
+                if (mouseEvent && targetScrollX !== null) {
+                    pdfPane.scrollLeft = Math.round(targetScrollX);
+                    pdfPane.scrollTop = Math.round(targetScrollY);
+                }
+
+                if (this.currentData && this.currentData.blocks) {
+                    this.addPdfBoxes(this.currentData.blocks);
+                }
+            }
+
+            handleCtrlWheelZoom(e) {
+                if (!this.pdfDoc) return;
+
+                const delta = e.deltaY;
+                let zoomFactor;
+
+                if (delta < 0) {
+                    zoomFactor = 1.1;
+                } else if (delta > 0) {
+                    zoomFactor = 1 / 1.1;
+                } else {
+                    return;
+                }
+
+                const newScale = this.pdfScale * zoomFactor;
+                this.setZoom(newScale, e);
+            }
+
+            async fitToWidth() {
+                if (!this.pdfDoc) return;
+
+                try {
+                    const containerWidth = this.elements.pdfPreview.clientWidth;
+                    if (!containerWidth || containerWidth === 0) {
+                        console.warn('Container width is 0, skipping fitToWidth');
+                        return;
+                    }
+
+                    const page = await this.pdfDoc.getPage(1);
+                    const viewport = page.getViewport({ scale: 1.0 });
+                    const newScale = (containerWidth - 40) / viewport.width;
+
+                    await this.setZoom(newScale);
+                } catch (error) {
+                    console.error('Fit to width error:', error);
+                }
+            }
+
+            clearPdf() {
+                this.pdfDoc = null;
+                this.pdfScale = 1.0;
+                this.clearPdfMaskLayerTimer();
+                this.clearPdfIdleTimer();
+                this.pdfBlocksVisible = false;
+                this.isMouseOnPdfBlock = false;
+                this.isRenderingPdf = false;
+                this.pendingRenderResolve = null;
+                this.currentRenderId = 0;
+                this.elements.pdfPreview.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📄</div>
+                        <div class="empty-state-text">从左侧选择文件或上传新文件</div>
+                        <div class="empty-state-hint">点击上方上传区域选择文件</div>
+                    </div>
+                `;
+                this.elements.zoomControls.style.display = 'none';
+            }
+        }
+
+        const app = new App();
+    </script>
+</body>
+</html>
